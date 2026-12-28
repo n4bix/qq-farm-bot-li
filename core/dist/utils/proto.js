@@ -276,6 +276,9 @@ async function loadProto() {
     types.GetTodayClaimStatusReply = root.lookupType('gamepb.redpacketpb.GetTodayClaimStatusReply');
     types.ClaimRedPacketRequest = root.lookupType('gamepb.redpacketpb.ClaimRedPacketRequest');
     types.ClaimRedPacketReply = root.lookupType('gamepb.redpacketpb.ClaimRedPacketReply');
+    types.GetMallProfilesRequest = root.lookupType('gamepb.mallpb.GetMallProfilesRequest');
+    types.GetMallProfilesReply = root.lookupType('gamepb.mallpb.GetMallProfilesReply');
+    types.MallProfile = root.lookupType('gamepb.mallpb.MallProfile');
     types.GetMallListBySlotTypeRequest = root.lookupType('gamepb.mallpb.GetMallListBySlotTypeRequest');
     types.GetMallListBySlotTypeResponse = root.lookupType('gamepb.mallpb.GetMallListBySlotTypeResponse');
     types.MallGoods = root.lookupType('gamepb.mallpb.MallGoods');
@@ -399,6 +402,12 @@ async function loadProto() {
     }
     types.CharityRedFlowerProgressRewardResult = root.lookupType('gamepb.activitypb.CharityRedFlowerProgressRewardResult');
     types.ActivityOperateReply = root.lookupType('gamepb.activitypb.ActivityOperateReply');
+    for (const name of ['TaskInfo', 'TaskTierInfo', 'ActivityBodyTask', 'TaskClaimReq', 'TaskClaimRsp', 'TaskTierClaimReq', 'TaskTierClaimRsp', 'RestaurantActivityOperateRequest']) {
+        types[name] = root.lookupType(`gamepb.activitypb.${name}`);
+    }
+    for (const name of ['GrowthFundClaimReq', 'GrowthFundClaimedTier', 'GrowthFundGroupView', 'GrowthFundGroupOfferView', 'GrowthFundPendingGift', 'GrowthFundGroupGift']) {
+        types[name] = root.lookupType(`gamepb.activitypb.${name}`);
+    }
     for (const name of ['ShareRewardArk', 'ShareRewardArkClickParam']) {
         types[name] = root.lookupType(`gamepb.activitypb.${name}`);
     }

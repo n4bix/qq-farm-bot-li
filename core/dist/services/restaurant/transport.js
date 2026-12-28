@@ -43,6 +43,11 @@ const ROUTES = {
     bagTabs: ['itempb.ItemService', 'GetBagTab', 'RestaurantGetBagTabRequest', 'RestaurantGetBagTabReply'],
     enterFriend: ['visitpb.VisitService', 'EnterScene', 'RestaurantEnterSceneRequest', 'RestaurantEnterSceneReply'],
     leaveFriend: ['visitpb.VisitService', 'LeaveScene', 'RestaurantLeaveSceneRequest', 'RestaurantLeaveSceneReply'],
+    mallProfiles: ['mallpb.MallService', 'GetMallProfiles', 'GetMallProfilesRequest', 'GetMallProfilesReply'],
+    mallList: ['mallpb.MallService', 'GetMallListBySlotType', 'GetMallListBySlotTypeRequest', 'GetMallListBySlotTypeResponse'],
+    mallBuy: ['mallpb.MallService', 'Purchase', 'PurchaseRequest', 'PurchaseResponse'],
+    activityList: ['activitypb.ActivityService', 'List', 'ActivityListRequest', 'ActivityListReply'],
+    activityOperate: ['activitypb.ActivityService', 'Operate', 'RestaurantActivityOperateRequest', 'ActivityOperateReply'],
 };
 async function rpc(route, input = {}, writing = false) {
     const entry = ROUTES[route];
