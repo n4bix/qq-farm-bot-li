@@ -127,7 +127,7 @@ function describeWire(bytes, depth = 0) {
 }
 // ============ 映射 ============
 function num(value) {
-    const n = toNum(value);
+    const n = Number(toNum(value));
     return Number.isFinite(n) ? n : 0;
 }
 function avatarFrames(frames) {
