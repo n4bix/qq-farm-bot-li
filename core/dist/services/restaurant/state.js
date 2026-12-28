@@ -135,7 +135,7 @@ async function readSnapshot(view = 'overview') {
         taskError: taskResult.ok ? '' : taskResult.error,
         studyDispatches: dispatches,
         studyError: studyResult.ok ? '' : studyResult.error,
-        bag: bagResult.ok ? model.mapBag(bagResult.data, 3) : { capacity: 0, usedSlots: 0, items: [] },
+        bag: bagResult.ok ? model.mapBag(bagResult.data, 3) : { capacity: 0, usedSlots: 0, items: [], virtualItems: [], allItems: [] },
         bagError: bagResult.ok ? '' : bagResult.error,
         mall: mallResult.ok && mallResult.data
             ? { profiles: mallResult.data.profiles || [], tabs: mallResult.data.tabs || [], error: '' }
