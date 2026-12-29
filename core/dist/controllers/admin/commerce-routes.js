@@ -67,7 +67,18 @@ function mountCommerceRoutes(app, ctx) {
     app.get('/api/restaurant/career', withAccount((accountId) => ctx.provider.getRestaurantCareer(accountId)));
     app.get('/api/restaurant/bag', withAccount((accountId) => ctx.provider.getRestaurantBag(accountId)));
     app.get('/api/restaurant/tasks', withAccount((accountId) => ctx.provider.getRestaurantTasks(accountId)));
-    app.post('/api/restaurant/run-automation', withAccount((accountId, req) => ctx.provider.runRestaurantAutomation(accountId, req.body?.automation, { manual: true })));
+    app.get('/api/restaurant/automation-report', withAccount((id) => ctx.provider.getRestaurantAutomationReport(id)));
+    app.get('/api/restaurant/automation-preview', withAccount((id) => ctx.provider.previewRestaurantAutomation(id)));
+    app.post('/api/restaurant/automation-review', withAccount((id, req) => {
+        if (typeof req.body?.id !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(req.body.id))
+            throw Object.assign(Error('核对记录无效'), { code: 'INVALID_ARGUMENT' });
+        return ctx.provider.reviewRestaurantAutomation(id, req.body.id);
+    }));
+    app.post('/api/restaurant/run-automation', withAccount((accountId, req) => {
+        if (Object.keys(req.body || {}).length)
+            throw Object.assign(Error('请保存餐厅策略后再执行'), { code: 'INVALID_ARGUMENT' });
+        return ctx.provider.runRestaurantAutomation(accountId, null, { manual: true });
+    }));
     app.post('/api/restaurant/:action', withAccount((accountId, req) => ctx.provider.operateRestaurant(accountId, String(req.params.action), req.body)));
     // 牧场拜访黑名单：非好友（服务端拒绝拜访）等不再巡查与展示。
     app.get('/api/ranch-friend-blacklist', withAccount(async (accountId) => ({ gids: store.getRanchFriendBlacklist(accountId) })));
