@@ -9,6 +9,10 @@ interface Quote {
         currentId: number;
         stock: number;
     };
+    /** 外卖购买路的额度键；同一键共享当日额度。缺省按货币维度（voucher / diamond）。 */
+    quota?: string;
+    /** 覆盖配置份数的当日上限；用于「买满服务端限购」的场景（大麦每日限购 2 个）。 */
+    cap?: number;
 }
 export declare function makeGuard(auto: any, snapshot: any, scope?: {
     file: any;
@@ -16,7 +20,7 @@ export declare function makeGuard(auto: any, snapshot: any, scope?: {
 }): {
     perform: (q: Quote, run: () => Promise<any>) => Promise<any>;
     availableCoins: () => Promise<number>;
-    takeoutLeft: (currency: number) => number;
+    takeoutLeft: (currency: number, quota?: string, cap?: number) => number;
     report: () => {
         pending: {
             id: string;
@@ -28,6 +32,8 @@ export declare function makeGuard(auto: any, snapshot: any, scope?: {
         spent: number;
         vouchers: number;
         diamonds: number;
+        /** 各外卖购买路（voucher / diamond / limited_voucher / limited_diamond）的当日已购份数。 */
+        takeoutCounts?: Record<string, number>;
         runs: number;
         lastRunAt: number;
         lastMessage: string;
@@ -44,6 +50,8 @@ export declare function makeGuard(auto: any, snapshot: any, scope?: {
         spent: number;
         vouchers: number;
         diamonds: number;
+        /** 各外卖购买路（voucher / diamond / limited_voucher / limited_diamond）的当日已购份数。 */
+        takeoutCounts?: Record<string, number>;
         runs: number;
         lastRunAt: number;
         lastMessage: string;
