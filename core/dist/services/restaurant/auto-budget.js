@@ -27,7 +27,19 @@ function makeGuard(auto, snapshot, scope = currentAccount()) {
             day, spent: 0, vouchers: 0, diamonds: 0, runs: 0, lastRunAt: 0, lastMessage: '', paused: false,
         });
     const save = () => writeJsonFileAtomic(file, state);
-    const report = () => ({ ...state, pending: state.pending.map(({ id, label, createdAt, message }) => ({ id, label, createdAt, message })) });
+    function report() {
+        const { trials: _trials, waitForSellout: _wait, ...visible } = state;
+        return { ...visible, pending: state.pending.map(({ id, label, createdAt, message }) => ({ id, label, createdAt, message })) };
+    }
+    function saveTrials(recipeId, trials) {
+        state.trials ??= {};
+        state.trials[recipeId] = trials;
+        save();
+    }
+    const getTrials = (recipeId) => state.trials?.[recipeId];
+    const isPending = (key) => state.pending.some(r => r.key === key);
+    const isSlotPending = (slotId) => state.pending.some(r => r.key.startsWith(`restock:${slotId}:`) || r.key.startsWith(`replaceDish:${slotId}:`));
+    const mustSellOut = (slotId, dishId) => state.waitForSellout?.[slotId] === dishId;
     const amounts = new Map();
     const bag = snapshot?.bag;
     if (!snapshot?.bagError && bag?.bagType === 3) {
@@ -55,7 +67,7 @@ function makeGuard(auto, snapshot, scope = currentAccount()) {
     // Call inside the existing account automation lock. Persist before sending, including across restarts.
     async function perform(q, run) {
         const { key, currency, amount } = q;
-        if (!key || !nonnegative(amount) || state.pending.some(r => r.key === key))
+        if (!key || !nonnegative(amount) || isPending(key))
             return null;
         const hint = key.startsWith('hint:') && currency === 1034;
         if (hint && (state.paused || auto.restaurant_auto_reveal_hint !== true ||
@@ -88,8 +100,15 @@ function makeGuard(auto, snapshot, scope = currentAccount()) {
             const costs = reply.costs ?? [];
             const actual = Array.isArray(costs) && costs.every((x) => Number(x.itemId) === currency && nonnegative(Math.abs(x.amount)))
                 ? costs.reduce((sum, x) => sum + Math.abs(x.amount), 0) : NaN;
-            if (hint && nonnegative(actual))
+            if (hint && nonnegative(actual)) {
                 state.spent += actual;
+                const { recipeId, ingredientIds } = reply.recipeHint || {};
+                if (!Array.isArray(ingredientIds) || !ingredientIds.length || key !== `hint:${recipeId}`)
+                    throw new Error('配方提示未确认，请核对菜谱和余额');
+                // 与费用和待核对记录同一次原子写入，避免中断后重复购买。
+                state.trials ??= {};
+                state.trials[recipeId] = { failed: [], matches: [], ...state.trials[recipeId], known: ingredientIds };
+            }
             else if (actual !== amount) {
                 if (unit === 'spent' && nonnegative(actual))
                     state.spent += Math.max(0, actual - amount);
@@ -97,6 +116,8 @@ function makeGuard(auto, snapshot, scope = currentAccount()) {
                 throw Error('费用与报价不一致，已暂停当天付费操作');
             }
             amounts.set(currency, Math.max(0, (amounts.get(currency) || 0) - actual));
+            if (q.swap && state.waitForSellout)
+                delete state.waitForSellout[q.swap.slotId];
             state.pending = state.pending.filter(r => r.id !== entry.id);
             save();
             return reply;
@@ -104,6 +125,11 @@ function makeGuard(auto, snapshot, scope = currentAccount()) {
         catch (cause) {
             const refused = sent.length === 1 && cause?.name === 'GatewayError' && sent[0] === cause.serviceName + ':' + cause.methodName;
             if (!returned && !cause?.outcomeUnknown && (!sent.length || refused)) {
+                // 若服务器明确拒绝带库存换菜，保留到该槽成功换菜，不随每日预算重置。
+                if (refused && q.swap && q.swap.stock > 0) {
+                    state.waitForSellout ??= {};
+                    state.waitForSellout[q.swap.slotId] = q.swap.currentId;
+                }
                 state[unit] -= debit;
                 state.pending = state.pending.filter(r => r.id !== entry.id);
             }
@@ -132,7 +158,8 @@ function makeGuard(auto, snapshot, scope = currentAccount()) {
         state.lastRunAt = Date.now();
         save();
     }
-    return { perform, availableCoins, takeoutLeft, report, acknowledge, finish };
+    return { perform, availableCoins, takeoutLeft, report, acknowledge, finish, isPending, isSlotPending, mustSellOut,
+        getTrials, saveTrials };
 }
 function automationReport(id) {
     const scope = currentAccount();

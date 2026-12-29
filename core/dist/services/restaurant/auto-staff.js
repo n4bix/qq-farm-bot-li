@@ -124,7 +124,7 @@ async function autoHire(auto, guard) {
                 continue;
             for (const tier of c.options || []) {
                 const { wage, durationSec, optionId } = tier;
-                if (!positive(optionId) || durationSec !== hours * 3600)
+                if (!tier.wagePresent || !positive(optionId) || durationSec !== hours * 3600)
                     continue;
                 if (wage !== 0 && (!positive(wage) || !positive(cap) || wage > cap ||
                     !data[priceKey(role, c.staffCfgId, optionId) + wage]))

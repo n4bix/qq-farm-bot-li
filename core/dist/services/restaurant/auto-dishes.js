@@ -1,9 +1,12 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.AUTO_STOCK_SWAP = void 0;
 exports.lowestPriceSlot = lowestPriceSlot;
 exports.previewKitchen = previewKitchen;
 exports.runKitchen = runKitchen;
 const { dishes } = require('./catalog');
+exports.AUTO_STOCK_SWAP = Symbol('restaurant.autoStockSwap');
+const mayDiscard = (auto) => auto.restaurant_inventory_first === false && auto.restaurant_allow_stock_loss === true;
 const metrics = { level: '等级', exp: '经验', profit: '利润' };
 const valid = (n) => Number.isSafeInteger(n) && n >= 0;
 const positive = (n) => valid(n) && n > 0;
@@ -64,20 +67,33 @@ async function planKitchen(snapshot, auto, guard) {
         const current = dishes[s.dishId];
         const row = {
             slotId: s.slotId, currentId: s.dishId, name: current?.name || s.dishName || '空槽',
-            reason: '', count: 0, cost: 0,
+            reason: '', count: 0, cost: 0, stock: s.stock, maxStock: s.maxStock, kind: s.kind,
         };
         items.push(row);
+        if (guard.isSlotPending(s.slotId)) {
+            row.reason = '槽位操作待核对，暂停换菜和补货';
+            continue;
+        }
         if (s.stockKnown === false || !positive(s.maxStock) || !valid(s.stock) || s.stock > s.maxStock ||
             !valid(s.dishId) || (!s.dishId && s.stock > 0)) {
             row.reason = '库存数据异常';
             continue;
         }
-        if (targets.includes(s) && (!s.stock || auto.restaurant_inventory_first !== false)) {
+        if (targets.includes(s)) {
             const best = replacement(snapshot, auto, s, coins);
             if (best) {
-                row.reason = best.reason + (s.stock ? '，暂停补货，售完后换为' : '，上架') + dishes[best.id].name;
-                if (!s.stock)
+                const refused = s.stock > 0 && guard.mustSellOut(s.slotId, s.dishId);
+                if (s.stock && (refused || !mayDiscard(auto))) {
+                    row.reason = `${refused ? '换菜被拒绝' : best.reason}，暂停补货，售完后换为${dishes[best.id].name}`;
+                }
+                else {
+                    row.reason = `${best.reason}，上架${dishes[best.id].name}${s.stock ? `，可能损失旧菜 ${s.stock} 份` : ''}`;
                     row.replacement = best.id;
+                }
+                continue;
+            }
+            if (restock && current && replacement(snapshot, auto, s, Infinity)) {
+                row.reason = '新菜补货预算不足，暂停旧菜补货';
                 continue;
             }
         }
@@ -109,7 +125,8 @@ async function previewKitchen(snapshot, auto, guard) {
     const items = plan.map(({ slotId, name, reason, count, cost }) => ({ slotId, name, reason, count, cost }));
     return {
         items, estimatedCost: items.reduce((sum, item) => sum + item.cost, 0),
-        notes: ['仅估算本轮补货费用。换菜后按下轮实际库存补货，不覆盖未售完库存。'],
+        notes: ['仅估算本轮补货费用。换菜后按下轮实际库存补货。',
+            mayDiscard(auto) ? '已允许带库存换菜，旧菜库存可能损失。' : '不覆盖未售完库存。'],
     };
 }
 async function runKitchen(snapshot, auto, guard) {
@@ -117,14 +134,16 @@ async function runKitchen(snapshot, auto, guard) {
     const detail = [];
     let changed = false;
     for (const row of await planKitchen(snapshot, auto, guard)) {
-        const { slotId, currentId, replacement, count, cost } = row;
+        const { slotId, currentId, replacement, count, cost, stock, maxStock, kind } = row;
         if (!replacement && !count)
             continue;
         const key = replacement ? `replaceDish:${slotId}:${currentId}:${replacement}` : `restock:${slotId}:${currentId}`;
         const label = `槽位${slotId} ${row.name}：${row.reason}`;
         const input = { slotId, expectedDishId: currentId, view: 'recipes' };
-        const result = await guard.perform({ key, label, amount: cost, currency: 1034 }, async () => replacement
-            ? operateRestaurant('replaceDish', { ...input, dishId: replacement })
+        const swap = replacement ? { slotId, currentId, stock } : undefined;
+        const result = await guard.perform({ key, label, amount: cost, currency: 1034, swap }, async () => replacement
+            ? operateRestaurant('replaceDish', { ...input, dishId: replacement,
+                [exports.AUTO_STOCK_SWAP]: stock && mayDiscard(auto) ? { stock, maxStock, kind } : undefined })
             : operateRestaurant('restock', { ...input, count }));
         if (!result)
             continue;

@@ -46,7 +46,7 @@ function hosts(snapshot, auto, kind) {
 function exitFailed() {
     return Object.assign(Error('好友餐厅离场未确认，停止本轮巡查'), { code: 'RESTAURANT_FRIEND_LEAVE_UNCONFIRMED' });
 }
-async function visit(gid, run) {
+async function visit(gid, run, onEnterSent) {
     const host = { host_gid: gid, global_scene_id: 3 };
     const parent = getAmbientSendContext();
     const socket = getWs();
@@ -58,6 +58,7 @@ async function visit(gid, run) {
                 check: (service, method) => parent?.check(service, method) || null,
                 onSent(service, method) {
                     leave = true;
+                    onEnterSent?.();
                     parent?.onSent(service, method);
                 },
             }, () => rpc('enterFriend', { ...host, reason: 2 }, true));
@@ -105,8 +106,9 @@ async function runFriendPatrol(snapshot, auto) {
     if (quiet(auto))
         return skipped('好友静默时段');
     const stack = snapshot.bag?.allItems?.find((item) => item.itemId === RESTAURANT_TRASH);
-    let stock = place && !snapshot.bagError ? Number(stack?.realCount ?? stack?.count) : 0;
-    if (!positive(stock) || stack?.canUse === false)
+    let stock = place && !snapshot.bagError && snapshot.bag?.bagType === 3 && stack?.canUse === true &&
+        !stack.locked && !stack.is_locked ? Number(stack.realCount ?? stack.count) : 0;
+    if (!positive(stock))
         stock = 0;
     if (!clean && !stock && auto.restaurant_auto_patrol !== true)
         return skipped('暂无餐厅垃圾道具');
@@ -153,7 +155,7 @@ function tuition(item) {
     const fee = Number(item.count);
     return Number.isSafeInteger(fee) ? fee : undefined;
 }
-async function runStudy(snapshot, auto, guard) {
+async function runStudy(snapshot, auto, guard, onAttempt) {
     if (auto.restaurant_auto_study !== true || quiet(auto))
         return skipped('偷师未开启或处于好友静默时段');
     if (snapshot.studyError || snapshot.recipeError || !Array.isArray(snapshot.studyDispatches) ||
@@ -203,7 +205,8 @@ async function runStudy(snapshot, auto, guard) {
                 });
                 return result ? { changed: true, detail: `已派遣${label}，预计最多 ${chosen.fee} 美食金币` }
                     : skipped('偷师被预算或重复提交保护拦截');
-            });
+            }, onAttempt);
+            onAttempt = undefined;
             if (outcome)
                 return outcome;
         }

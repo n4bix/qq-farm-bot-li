@@ -5,6 +5,7 @@ interface PlanItem {
     count: number;
     cost: number;
 }
+export declare const AUTO_STOCK_SWAP: unique symbol;
 export declare function lowestPriceSlot(slots: any[], kind: number): any | undefined;
 export declare function previewKitchen(snapshot: any, auto: any, guard: any): Promise<{
     items: PlanItem[];

@@ -1,8 +1,14 @@
+import type { RecipeTrials } from './auto-recipes';
 interface Quote {
     key: string;
     label: string;
     amount: number;
     currency: number;
+    swap?: {
+        slotId: number;
+        currentId: number;
+        stock: number;
+    };
 }
 export declare function makeGuard(auto: any, snapshot: any, scope?: {
     file: any;
@@ -44,6 +50,11 @@ export declare function makeGuard(auto: any, snapshot: any, scope?: {
         paused: boolean;
     };
     finish: (message: string) => void;
+    isPending: (key: string) => boolean;
+    isSlotPending: (slotId: number) => boolean;
+    mustSellOut: (slotId: number, dishId: number) => boolean;
+    getTrials: (recipeId: number) => RecipeTrials;
+    saveTrials: (recipeId: number, trials: RecipeTrials) => void;
 };
 export declare function automationReport(id?: string): any;
 export declare function automationPreview(): any;
