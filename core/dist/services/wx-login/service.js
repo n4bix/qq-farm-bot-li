@@ -45,7 +45,7 @@ function describeChannelError(channel, error) {
             if (pattern.test(error.message))
                 return `${channel.label}${text}`;
         }
-        if (error.stage === 'oauth_callback' && error.code === -107) {
+        if (error.stage === 'oauth_callback' && error.code === -107 && channel.id !== 'appstore2') {
             return `${channel.label}微信授权被拒绝（-107）：设备身份未通过校验，请先运行 tools/wx-import-identity.cjs 导入本机抓包设备身份`;
         }
         return `${channel.label}${stage}失败${suffix}`;
@@ -73,7 +73,7 @@ function positiveSeconds(value, fallback = DEFAULT_ACCESS_TOKEN_TTL_SECONDS) {
  */
 function resolveProvider(input) {
     const explicit = String(input?.provider || input?.wxLoginProvider || '').trim().toLowerCase();
-    if (explicit === 'gameassist' || explicit === 'ldplayer' || explicit === 'appstore')
+    if (explicit === 'gameassist' || explicit === 'ldplayer' || explicit === 'appstore' || explicit === 'appstore2')
         return explicit;
     return 'appstore';
 }
@@ -94,6 +94,8 @@ class WxLoginService {
         if (!(0, registry_1.isChannelAvailable)(channel.id)) {
             throw new Error(`${channel.label}扫码渠道已停用，请改用腾讯手游助手或雷电模拟器`);
         }
+        if (channel.login)
+            return channel.login.createQrSession();
         const jar = new http_1.CookieJar();
         // 渠道可能需要先做异步激活（应用宝 guid 注册），再生成 OAuth 地址。
         const spec = await channel.buildOAuth();
@@ -120,6 +122,9 @@ class WxLoginService {
     async poll(session) {
         if (session.oauthCode)
             return 'authorized';
+        const sessionChannel = (0, registry_1.getChannel)(session.channel);
+        if (sessionChannel.login)
+            return sessionChannel.login.poll(session);
         const params = new URLSearchParams({ uuid: session.uuid });
         // 官方在「已扫未确认」(404) 之后才带 last=404 等待授权；408 等待态不能带 last。
         if (session.lastPollCode === '404')
@@ -163,12 +168,17 @@ class WxLoginService {
     }
     /** 用渠道把扫码 Code 换成 loginBuffer；成功后才把字段写回 session。 */
     async confirm(session) {
-        if (!session.oauthCode)
-            throw new Error('Waiting for scan authorization');
         const channel = (0, registry_1.getChannel)(session.channel);
         let credential;
         try {
-            credential = await channel.exchange(session.oauthCode, { jar: session.jar, state: session.state });
+            if (channel.login) {
+                credential = await channel.login.confirm(session);
+            }
+            else {
+                if (!session.oauthCode)
+                    throw new Error('Waiting for scan authorization');
+                credential = await channel.exchange(session.oauthCode, { jar: session.jar, state: session.state });
+            }
         }
         catch (error) {
             throw new Error(describeChannelError(channel, error));
@@ -177,6 +187,7 @@ class WxLoginService {
         const expires_at = Number(credential.expiresAt) || Date.now() + expires_in * 1000;
         // 授权完成后 cookie 不再需要，避免长期持有。
         session.jar.clear();
+        session.cookies?.clear();
         session.openid = credential.openid;
         session.nickname = credential.nickname || '';
         session.loginBuffer = credential.loginBuffer;
@@ -227,6 +238,38 @@ class WxLoginService {
             throw new Error(`${channel.label}渠道是一次性票据，不支持自动连回，请重新扫码登录`);
         }
         const refreshedAt = Date.now();
+        // 应用宝2：只滚 OAuth token，保留旧 loginBuffer；刷新端点含 -109 回退。
+        if (channel.refreshTokensOnly) {
+            let refreshed;
+            try {
+                refreshed = await channel.refreshTokensOnly({
+                    provider: channel.id,
+                    openid,
+                    unionid: '',
+                    nickname: '',
+                    loginBuffer: '',
+                    accessToken: accesstoken,
+                    refreshToken: refreshtoken,
+                    loginType: 'WX',
+                    expiresAt: 0,
+                    expiresIn: 0,
+                    observedAt: refreshedAt,
+                    hostAppId: '',
+                });
+            }
+            catch (error) {
+                throw new Error(describeChannelError(channel, error));
+            }
+            const expires_in = positiveSeconds(refreshed.expiresIn);
+            return {
+                openid: refreshed.openid || openid,
+                accesstoken: refreshed.accessToken || accesstoken,
+                refreshtoken: refreshed.refreshToken || refreshtoken,
+                expires_in,
+                expires_at: Number(refreshed.expiresAt) || refreshedAt + expires_in * 1000,
+                refreshedAt,
+            };
+        }
         if (provider === 'gameassist') {
             let tokens = await (0, credentials_1.requestTokenRefresh)({ openid, accessToken: accesstoken, refreshToken: refreshtoken, loginType: 'WX' }, credentials_1.SYZS_REFRESH_URL, 'syzslogin', '', 35_000);
             if (tokens.code === -109) {
@@ -313,9 +356,23 @@ class WxLoginService {
     async issueCode(session, appId, accountId) {
         if (!session.loginBuffer)
             throw new Error('WeChat login session has not been confirmed');
+        const provider = String(session.provider || session.channel || '').trim();
+        if (provider) {
+            const channel = (0, registry_1.getChannel)(provider);
+            if (channel.id === provider && channel.login?.issueCode) {
+                return channel.login.issueCode(session, appId, accountId ? { accountId: String(accountId) } : {});
+            }
+        }
         return (0, native_protocol_1.getNativeWxLoginCode)(session.loginBuffer, appId, accountId ? { accountId: String(accountId) } : {});
     }
     destroy(session) {
+        session.registration?.release();
+        session.registration = undefined;
+        session.guid = undefined;
+        session.oauthCallbackAttempted = undefined;
+        session.oauthCallbackComplete = undefined;
+        session.cookies?.clear();
+        session.cookies = undefined;
         session.jar?.clear();
         session.oauthCode = undefined;
         session.openid = undefined;

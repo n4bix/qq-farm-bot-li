@@ -10,6 +10,7 @@ export declare const RANCH_AUTOMATION_DEFAULTS: {
     ranch_market_organic: boolean;
     ranch_market_organic_poop: boolean;
     ranch_market_organic_pinecone: boolean;
+    ranch_market_discount_pinecone: boolean;
     ranch_grass: boolean;
     ranch_grass_buy: boolean;
     ranch_grass_threshold_percent: number;
@@ -53,8 +54,14 @@ export declare const RANCH_MARKET_SWITCH_BY_CURRENCY: {
     readonly 1008: "ranch_market_organic_pinecone";
 };
 export declare const RANCH_MARKET_SWITCH_KEYS: ("ranch_market_organic_poop" | "ranch_market_organic_pinecone")[];
+/** 折扣松果开关的键名：只兑松果计价、且当前折扣生效（折后价严格低于原价）的有机化肥。 */
+export declare const RANCH_MARKET_DISCOUNT_PINECONE_KEY = "ranch_market_discount_pinecone";
+/** 全部集市兑换开关：用于「只开集市开关时要排入巡查」排除普通自家动作。 */
+export declare const RANCH_MARKET_ALL_KEYS: readonly [...("ranch_market_organic_poop" | "ranch_market_organic_pinecone")[], "ranch_market_discount_pinecone"];
 /** 旧配置的总开关只填充缺失的新字段，已明确设置的独立开关优先。 */
 export declare function migrateRanchMarketAutomation(input: Record<string, any>): Record<string, any>;
-export declare function isRanchMarketEnabled(input: Partial<RanchAutomationConfig>): boolean;
+/** 该货币的集市兑换是否启用：普通开关（或旧总开关）开了即启用；松果额外认「只买折扣」开关。 */
+export declare function isRanchMarketCurrencyEnabled(input: Record<string, any>, currencyId: number): boolean;
+export declare function isRanchMarketEnabled(input: Partial<RanchAutomationConfig> & Record<string, any>): boolean;
 export {};
 //# sourceMappingURL=ranch-automation.d.ts.map

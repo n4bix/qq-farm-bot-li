@@ -191,6 +191,9 @@ function nameOf(account, key) {
 function canRecoverAccount(account) {
     if (!account)
         return false;
+    // QQ：快登凭据已被服务端作废 → 只有扫码能救，自动重登一律停手。
+    if (platformOf(account) === 'qq' && qqRescanRequired.has(qqUinOf(account)))
+        return false;
     if (platformOf(account) === 'wx') {
         // 雷电等一次性票据渠道只有一张 10 分钟量级的 loginBuffer，且没有刷新端点：
         // 虽然字段上看「有长效凭证」，实际不能免扫码恢复，别让面板给出能自愈的错觉。
@@ -198,7 +201,7 @@ function canRecoverAccount(account) {
             return false;
         return hasWxCredential(account) || !!String(account.loginBuffer || '').trim();
     }
-    return isQqCodeRefreshConfigured();
+    return isQqCodeRefreshConfigured(String(account?.id || ''));
 }
 /**
  * 分级续期：不同原因走完全不同的链路，这是本次改造的核心。
@@ -211,7 +214,15 @@ async function renewFor(account, key, reason) {
     const accountName = nameOf(account, key);
     if (platformOf(account) === 'qq') {
         const result = await tryRefreshQqGameCode(key);
-        return { ok: !!result?.ok, accountName, error: result && result.error, codeIssued: !!result?.ok };
+        return {
+            ok: !!result?.ok,
+            accountName,
+            error: result && result.error,
+            codeIssued: !!result?.ok,
+            // 快登凭据被服务端作废时必须让上层知道「只有扫码能救」，
+            // 否则会走普通失败分支反复重试，看起来像网络抖动。
+            needsRescan: !!result?.needsRescan,
+        };
     }
     if (reason === 'preflight') {
         const result = await renewOAuthToken(key);
@@ -237,6 +248,23 @@ const RECONNECT_WINDOW_MS = 60 * 60_000;
 const RECONNECT_MAX_ATTEMPTS = 5;
 const RECONNECT_PAUSE_MS = 30 * 60_000;
 const reconnectStates = new Map();
+/**
+ * QQ 快登凭据被 QQ 服务端作废的账号集合（键为 QQ 号）。
+ *
+ * 服务端作废后 QQ 会把这个号从「快速登录列表」里移除，此时任何自动补码
+ * 都不可能成功——必须手机扫码重建。这类状态继续走掉线重登闸门只会每小时
+ * 空转 5 次，日志刷满且毫无意义，所以直接停手，等用户扫码后再由扫码流程
+ * 清掉标记（见 clearQqRescanFlag）。
+ */
+const qqRescanRequired = new Set();
+/** 取账号的 QQ 号：accounts.json 里 uin 常为空，号存在 name 字段。 */
+function qqUinOf(account) {
+    const raw = String(account?.uin || account?.qq || '').trim();
+    if (/^\d{5,20}$/.test(raw))
+        return raw.replace(/^0+/, '') || '0';
+    const name = String(account?.name || '').trim();
+    return /^\d{5,20}$/.test(name) ? name.replace(/^0+/, '') || '0' : '';
+}
 function reconnectStateOf(accountId, now) {
     const existing = reconnectStates.get(accountId);
     if (existing)
@@ -300,7 +328,16 @@ async function refreshAndMaybeRestart(accountId, reason, now = Date.now()) {
             if (needsRescan) {
                 // 凭证已被吊销，但当前会话可能还活着：Go 的做法是降级成 session_only
                 // 继续跑，而不是立刻把账号判死。这里用告警而不是错误来表达这件事。
-                if (isRunning(key)) {
+                if (platformOf(account) === 'qq') {
+                    // QQ：快登凭据作废 = 自动补码不可能成功，标记停手，等扫码。
+                    qqRescanRequired.add(qqUinOf(account));
+                    log('错误', `账号 ${accountName} 的 QQ 登录凭据已被 QQ 服务端作废，自动补码已停止，需手机扫码重新建立登录态`, {
+                        accountId: key,
+                        accountName,
+                        reason,
+                    });
+                }
+                else if (isRunning(key)) {
                     log('系统', `账号 ${accountName} 授权已被服务端吊销，但当前连接仍在线（仅会话模式）；已暂停自动续期，建议尽快重新扫码`, {
                         accountId: key,
                         accountName,
@@ -323,6 +360,9 @@ async function refreshAndMaybeRestart(accountId, reason, now = Date.now()) {
                 ? `账号 ${accountName} 微信授权已续期（仅滚动令牌，连接保持不变）`
                 : `账号 ${accountName} 微信授权已续期`);
         log('系统', message, { accountId: key, accountName, reason });
+        // 补码成功 = 快登凭据恢复可用（用户扫过码或凭据重新生效），
+        // 清掉「需扫码」停手标记，让自动重登重新武装。
+        qqRescanRequired.delete(qqUinOf(account));
         if (isPreflight)
             preflight.recordSuccess(key, now);
         recordAutomaticResult(key, reason, true, now);
@@ -541,6 +581,16 @@ module.exports = {
     createPreflightGovernor,
     canRecoverAccount,
     reserveReconnectSlot,
+    /**
+     * 用户扫码重建了 QQ 登录态 → 解除「需扫码」停手标记，
+     * 让掉线自动重登重新生效（否则扫码成功后账号仍不会自动补码）。
+     * 参数是 QQ 号（扫码任务里拿到的是 uin，不是账号 id）。
+     */
+    clearQqRescanFlag(uin) {
+        const u = String(uin || '').trim();
+        if (u)
+            qqRescanRequired.delete(u);
+    },
     getConfig,
     RENEW_AHEAD_MS,
     PREFLIGHT_WINDOW_MS,

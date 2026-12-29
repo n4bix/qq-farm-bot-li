@@ -16,6 +16,11 @@ export interface WxCredential {
  * channel/state/jar 由渠道层使用；后面一组字段沿用项目原有的命名，
  * 供 wx-login-routes.ts 的 /code 接口直接写回账号。
  */
+export interface WxSessionRegistration {
+    guid: string;
+    release: () => void;
+    active: () => boolean;
+}
 export interface WxLoginSession {
     channel: ChannelId;
     /** OAuth state，各渠道要求不同（手游助手必须是数字）。 */
@@ -28,6 +33,7 @@ export interface WxLoginSession {
     lastPollCode?: string;
     oauthCode?: string;
     openid?: string;
+    unionid?: string;
     nickname?: string;
     loginBuffer?: string;
     refreshtoken?: string;
@@ -37,6 +43,21 @@ export interface WxLoginSession {
     loginType?: string;
     hostAppId?: string;
     providerData?: Record<string, any>;
+    /** 应用宝2扫码会话共享 Cookie（仅扫码页/轮询期间持有）。 */
+    cookies?: Map<string, string>;
+    /** 应用宝2注册会话的 guid（与 OAuth state 一致）。 */
+    guid?: string;
+    /** 应用宝2 subscribe 注册连接；仅内存持有，结束即释放。 */
+    registration?: WxSessionRegistration;
+    /** 应用宝2 OAuth 回调已尝试过：不允许重放一次性 code。 */
+    oauthCallbackAttempted?: boolean;
+    oauthCallbackComplete?: boolean;
+    /** 应用宝2独立会话策略写入的 camelCase 凭据字段。 */
+    accessToken?: string;
+    refreshToken?: string;
+    expiresIn?: number;
+    expiresAt?: number;
+    observedAt?: number;
 }
 declare function describeChannelError(channel: ScanChannel, error: unknown): string;
 /**

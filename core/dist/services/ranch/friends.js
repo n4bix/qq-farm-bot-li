@@ -11,7 +11,14 @@ const { animalDto, ranchCareer } = require('./state');
 const reservations = require('./operation-state');
 const { recordOperation } = require('../stats');
 const { getAmbientSendContext, runWithSendContext } = require('./context');
-const { getServerTimeSec, logWarn } = require('../../utils/utils');
+const { getServerTimeSec, logWarn, randomDelay } = require('../../utils/utils');
+/** 好友互动请求节流：避免短时间连续 RPC 挤占同一条网关心跳/业务通道。 */
+const RANCH_MOSQUITO_DELAY_MIN_MS = 350;
+const RANCH_MOSQUITO_DELAY_MAX_MS = 650;
+const RANCH_STROKE_DELAY_MIN_MS = 150;
+const RANCH_STROKE_DELAY_MAX_MS = 300;
+/** 单个 5 秒巡查切片内最多成功投放的蚊子数量，达到后让路，下个切片从断点续跑。 */
+const RANCH_MOSQUITO_MAX_PER_SLICE = 4;
 // 每个账号 Worker 仅记住服务端确认已经用完的次数，按游戏日（北京时间）失效。
 const exhaustedUntil = new Map();
 const DAY_SECONDS = 86_400;
@@ -328,7 +335,13 @@ async function commitSteal(host, ranches, plan) {
     });
 }
 // 按本轮剩余动作续跑，每次进入都重新核对目标资格和剩余次数。
-async function automateFriend(hostGid, enabled, shouldYield = () => false, onOutcome, progress = {}) {
+async function automateFriend(hostGid, enabled, shouldYield = () => false, onOutcome, progress = {}, pacing = {}) {
+    const delayAction = pacing.delay || ((action) => action === 'putMosquito'
+        ? randomDelay(RANCH_MOSQUITO_DELAY_MIN_MS, RANCH_MOSQUITO_DELAY_MAX_MS)
+        : action === 'stroke'
+            ? randomDelay(RANCH_STROKE_DELAY_MIN_MS, RANCH_STROKE_DELAY_MAX_MS)
+            : Promise.resolve());
+    const maxMosquitoPerSlice = Math.max(1, Math.floor(Number(pacing.maxMosquitoPerSlice) || RANCH_MOSQUITO_MAX_PER_SLICE));
     return visit(hostGid, async (entry, ranches, host) => {
         const results = [];
         const nickname = entry.basic.name.trim();
@@ -420,8 +433,12 @@ async function automateFriend(hostGid, enabled, shouldYield = () => false, onOut
                 return { results, times, yielded: true };
             Object.assign(times, await getInteractionTimes());
         }
+        let mosquitoPlaced = 0;
         while (pending.length) {
             const step = pending[0];
+            if (step.action === 'putMosquito' && mosquitoPlaced >= maxMosquitoPerSlice) {
+                return { results, times, yielded: true };
+            }
             const ranch = ranches.find(row => quantity(row.ranch_inst_id) === step.ranchId);
             const eligible = ranch && (step.action === 'stroke'
                 ? ranch.animals.some((animal) => animal.animal_inst_id === step.animalId && canStroke(animal))
@@ -433,8 +450,14 @@ async function automateFriend(hostGid, enabled, shouldYield = () => false, onOut
                 const outcome = await act(plan, () => commitInteraction(plan, ranch));
                 if (outcome)
                     times[step.action] = outcome.remainingTimes;
-                if (outcome && step.action === 'putMosquito' && --step.remaining > 0 && times.putMosquito > 0) {
-                    continue;
+                const paced = outcome && outcome.status === 'confirmed' && (step.action === 'putMosquito' || step.action === 'stroke');
+                if (paced)
+                    await delayAction(step.action);
+                if (outcome && step.action === 'putMosquito') {
+                    if (outcome.status === 'confirmed')
+                        mosquitoPlaced++;
+                    if (--step.remaining > 0 && times.putMosquito > 0)
+                        continue;
                 }
             }
             pending.shift();
@@ -442,5 +465,10 @@ async function automateFriend(hostGid, enabled, shouldYield = () => false, onOut
         return { results, times };
     });
 }
-module.exports = { getFriend, withFriendVisit, prepareSteal, steal, getInteractionTimes, getInteractionQuotaResetAt, prepareInteraction, interact, automateFriend };
+module.exports = {
+    RANCH_MOSQUITO_DELAY_MIN_MS, RANCH_MOSQUITO_DELAY_MAX_MS,
+    RANCH_STROKE_DELAY_MIN_MS, RANCH_STROKE_DELAY_MAX_MS,
+    RANCH_MOSQUITO_MAX_PER_SLICE,
+    getFriend, withFriendVisit, prepareSteal, steal, getInteractionTimes, getInteractionQuotaResetAt, prepareInteraction, interact, automateFriend,
+};
 //# sourceMappingURL=friends.js.map

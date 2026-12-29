@@ -2,7 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ChannelExchangeError = exports.CHANNEL_IDS = void 0;
 exports.loginBufferHostAppId = loginBufferHostAppId;
-exports.CHANNEL_IDS = ['gameassist', 'ldplayer', 'appstore'];
+exports.CHANNEL_IDS = ['gameassist', 'ldplayer', 'appstore', 'appstore2'];
 /** 渠道兑换失败：stage 用于分层诊断，code 只保留数字业务码。 */
 class ChannelExchangeError extends Error {
     stage;

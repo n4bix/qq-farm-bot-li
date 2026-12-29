@@ -359,6 +359,8 @@ function cacheFriendsListFromReply(reply) {
         avatarUrl: String(f.avatar_url || '').trim(),
         level: toNum(f.level),
         gold: toNum(f.gold),
+        // GetAll 回包 GameFriend.intimacy.value（field 29 / 内层 field 3），无该字段时为 0。
+        intimacy: toNum(f.intimacy?.value),
         plant: f.plant ? {
             stealNum: toNum(f.plant.steal_plant_num),
             dryNum: toNum(f.plant.dry_num),

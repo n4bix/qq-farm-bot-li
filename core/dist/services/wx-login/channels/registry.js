@@ -6,6 +6,7 @@ exports.listChannels = listChannels;
 exports.isChannelAvailable = isChannelAvailable;
 exports.defaultChannel = defaultChannel;
 const appstore_1 = require("./appstore");
+const appstore2_1 = require("./appstore2");
 const gameassist_1 = require("./gameassist");
 const ldplayer_1 = require("./ldplayer");
 /**
@@ -21,12 +22,13 @@ const CHANNELS = {
     gameassist: gameassist_1.gameassistChannel,
     ldplayer: ldplayer_1.ldplayerChannel,
     appstore: appstore_1.appstoreChannel,
+    appstore2: appstore2_1.appstore2Channel,
 };
 exports.CHANNELS = CHANNELS;
 /** 默认渠道：PC 应用宝（guid 注册修复后恢复），支持自动连回。 */
 const DEFAULT_CHANNEL = 'appstore';
 /** 下拉顺序：默认渠道在前。 */
-const CHANNEL_ORDER = ['appstore', 'gameassist', 'ldplayer'];
+const CHANNEL_ORDER = ['appstore', 'appstore2', 'gameassist', 'ldplayer'];
 /**
  * 临时停用的渠道。应用宝扫码链路（guid 注册 + UA/Referer/state 校验）已修复，
  * 实测通过后保持此列表为空；后续若某渠道再次失效，把 id 加回即可置灰。

@@ -130,7 +130,8 @@ function normalizeTaskInfo(taskInfo) {
     const append = (task, target) => {
         if (!task || typeof task !== 'object')
             return;
-        if ([4, 5].includes(toNum(task.task_type)))
+        // 4/5/6 为家园任务，7/8/9 为餐厅任务，均由各自空间独立处理，农场自动做任务不代领。
+        if ([4, 5, 6, 7, 8, 9].includes(toNum(task.task_type)))
             return;
         const id = toNum(task.id);
         if (id > 0) {
@@ -142,7 +143,7 @@ function normalizeTaskInfo(taskInfo) {
     };
     for (const task of (Array.isArray(source.tasks) ? source.tasks : [])) {
         const taskType = toNum(task && task.task_type);
-        if (taskType === 4 || taskType === 5)
+        if ([4, 5, 6, 7, 8, 9].includes(taskType))
             continue;
         if (taskType === 1)
             append(task, growthTasks);
@@ -369,6 +370,9 @@ function onTaskInfoNotify(taskInfo, context) {
         }
         return;
     }
+    // 餐厅任务由 restaurant-automation 的餐厅场景通知与定时轮次处理，农场通知不代领。
+    if (context?.globalSceneId === 3)
+        return;
     if (!isAutomationOn('task'))
         return;
     const normalized = normalizeTaskInfo(taskInfo);

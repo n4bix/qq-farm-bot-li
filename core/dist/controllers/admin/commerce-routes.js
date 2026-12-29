@@ -64,6 +64,10 @@ function mountCommerceRoutes(app, ctx) {
     app.post('/api/ranch/:action', withAccount((accountId, req) => ctx.provider.operateRanch(accountId, String(req.params.action), req.body)));
     // 餐厅玩法（restaurantpb）：状态与手动操作都走当前账号的网关连接。
     app.get('/api/restaurant', withAccount((accountId, req) => ctx.provider.getRestaurantState(accountId, String(req.query.view || 'overview'))));
+    app.get('/api/restaurant/career', withAccount((accountId) => ctx.provider.getRestaurantCareer(accountId)));
+    app.get('/api/restaurant/bag', withAccount((accountId) => ctx.provider.getRestaurantBag(accountId)));
+    app.get('/api/restaurant/tasks', withAccount((accountId) => ctx.provider.getRestaurantTasks(accountId)));
+    app.post('/api/restaurant/run-automation', withAccount((accountId, req) => ctx.provider.runRestaurantAutomation(accountId, req.body?.automation, { manual: true })));
     app.post('/api/restaurant/:action', withAccount((accountId, req) => ctx.provider.operateRestaurant(accountId, String(req.params.action), req.body)));
     // 牧场拜访黑名单：非好友（服务端拒绝拜访）等不再巡查与展示。
     app.get('/api/ranch-friend-blacklist', withAccount(async (accountId) => ({ gids: store.getRanchFriendBlacklist(accountId) })));

@@ -1,8 +1,9 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.RANCH_MARKET_SWITCH_KEYS = exports.RANCH_MARKET_SWITCH_BY_CURRENCY = exports.RANCH_ANIMAL_OPTIONS = exports.RANCH_SWITCH_KEYS = exports.RANCH_AUTOMATION_DEFAULTS = exports.RANCH_NEAR_HARVEST_MS = void 0;
+exports.RANCH_MARKET_ALL_KEYS = exports.RANCH_MARKET_DISCOUNT_PINECONE_KEY = exports.RANCH_MARKET_SWITCH_KEYS = exports.RANCH_MARKET_SWITCH_BY_CURRENCY = exports.RANCH_ANIMAL_OPTIONS = exports.RANCH_SWITCH_KEYS = exports.RANCH_AUTOMATION_DEFAULTS = exports.RANCH_NEAR_HARVEST_MS = void 0;
 exports.normalizeRanchSetting = normalizeRanchSetting;
 exports.migrateRanchMarketAutomation = migrateRanchMarketAutomation;
+exports.isRanchMarketCurrencyEnabled = isRanchMarketCurrencyEnabled;
 exports.isRanchMarketEnabled = isRanchMarketEnabled;
 const ranch_animals_1 = require("./ranch-animals");
 const RANCH_FEED_STAGES = ['any', 'longest', 'to_production', 'near_harvest'];
@@ -17,6 +18,9 @@ exports.RANCH_AUTOMATION_DEFAULTS = {
     ranch_market_organic: true,
     ranch_market_organic_poop: true,
     ranch_market_organic_pinecone: true,
+    // 只买「正在打折」的松果换化肥（折后价低于原价且在有效期内）；默认关闭，
+    // 与 ranch_market_organic_pinecone（原价也买）互不替代，想只买折扣就只开这一项。
+    ranch_market_discount_pinecone: false,
     ranch_grass: true,
     ranch_grass_buy: true,
     ranch_grass_threshold_percent: 20,
@@ -101,6 +105,10 @@ exports.RANCH_MARKET_SWITCH_BY_CURRENCY = {
     1008: 'ranch_market_organic_pinecone',
 };
 exports.RANCH_MARKET_SWITCH_KEYS = Object.values(exports.RANCH_MARKET_SWITCH_BY_CURRENCY);
+/** 折扣松果开关的键名：只兑松果计价、且当前折扣生效（折后价严格低于原价）的有机化肥。 */
+exports.RANCH_MARKET_DISCOUNT_PINECONE_KEY = 'ranch_market_discount_pinecone';
+/** 全部集市兑换开关：用于「只开集市开关时要排入巡查」排除普通自家动作。 */
+exports.RANCH_MARKET_ALL_KEYS = [...exports.RANCH_MARKET_SWITCH_KEYS, exports.RANCH_MARKET_DISCOUNT_PINECONE_KEY];
 /** 旧配置的总开关只填充缺失的新字段，已明确设置的独立开关优先。 */
 function migrateRanchMarketAutomation(input) {
     const result = { ...input };
@@ -112,7 +120,19 @@ function migrateRanchMarketAutomation(input) {
     }
     return result;
 }
+/** 该货币的集市兑换是否启用：普通开关（或旧总开关）开了即启用；松果额外认「只买折扣」开关。 */
+function isRanchMarketCurrencyEnabled(input, currencyId) {
+    const key = exports.RANCH_MARKET_SWITCH_BY_CURRENCY[currencyId];
+    if (!key)
+        return false;
+    if ((input[key] ?? input.ranch_market_organic) === true)
+        return true;
+    return currencyId === 1008 && input[exports.RANCH_MARKET_DISCOUNT_PINECONE_KEY] === true;
+}
 function isRanchMarketEnabled(input) {
-    return exports.RANCH_MARKET_SWITCH_KEYS.some(key => (input[key] ?? input.ranch_market_organic) === true);
+    if (exports.RANCH_MARKET_SWITCH_KEYS.some(key => (input[key] ?? input.ranch_market_organic) === true))
+        return true;
+    // 折扣松果开关是新增项，不吃旧总开关回退，没明确打开就是关的。
+    return input[exports.RANCH_MARKET_DISCOUNT_PINECONE_KEY] === true;
 }
 //# sourceMappingURL=ranch-automation.js.map
