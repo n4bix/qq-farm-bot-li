@@ -659,7 +659,7 @@ function mapMallProfiles(reply) {
     }
     return tabs.length ? tabs : defaultRestaurantMallTabs();
 }
-function mapMallProduct(g, fallbackSlot = 0) {
+function mapMallProduct(g, fallbackSlot = 0, balances = null) {
     const productId = num(g?.goods_id ?? g?.id);
     const rewards = mapItemChanges(Array.isArray(g?.reward_items) ? g.reward_items : (Array.isArray(g?.items) ? g.items : []));
     const priceItem = g?.price || {};
@@ -687,17 +687,24 @@ function mapMallProduct(g, fallbackSlot = 0) {
     const isOwned = !!g?.is_owned;
     const adOnly = !!g?.ad_only;
     const isAvailable = !!g?.is_available;
+    const hasRestriction = limitType > 0 || limitMax > 0;
     let unavailableReason = '';
-    if (!isAvailable)
-        unavailableReason = '暂不可购买';
+    if (remaining !== null && remaining <= 0)
+        unavailableReason = '已达限购';
     else if (isOwned)
         unavailableReason = '已拥有';
-    else if (adOnly)
-        unavailableReason = '需通过广告获取';
     else if (share?.shareOnly && share.status !== 2)
         unavailableReason = '需先分享';
-    else if (remaining !== null && remaining <= 0)
-        unavailableReason = '已达限购';
+    else if (adOnly)
+        unavailableReason = '需通过广告获取';
+    else if (!isFree && balances && priceCount > 0) {
+        const balance = num(balances.get(currencyId));
+        if (balance < priceCount)
+            unavailableReason = '余额不足';
+    }
+    // 不限购商品的 wire 会省略 field 8（is_available_purchase），解码默认 false 不能当作不可购买。
+    if (!unavailableReason && !isAvailable && hasRestriction)
+        unavailableReason = '暂不可购买';
     const canBuy = !unavailableReason && (isFree || priceCount >= 0);
     const discountText = str(g?.discount_text) || (hasDiscount && unitPrice > discountPrice && unitPrice > 0
         ? `${(discountPrice / unitPrice * 10).toFixed(1)}折` : '');
@@ -749,11 +756,11 @@ function mapMallProduct(g, fallbackSlot = 0) {
         unavailableReason,
     };
 }
-function mapMallList(reply, fallbackSlot = 0) {
+function mapMallList(reply, fallbackSlot = 0, balances = null) {
     const raw = Array.isArray(reply?.goods_list) ? reply.goods_list : (Array.isArray(reply?.products) ? reply.products : []);
     const refreshSec = num(reply?.refresh_time ?? reply?.refresh_countdown);
     return {
-        products: raw.map((g) => mapMallProduct(g, fallbackSlot)).filter((p) => p.productId > 0),
+        products: raw.map((g) => mapMallProduct(g, fallbackSlot, balances)).filter((p) => p.productId > 0),
         refreshSec,
         refreshAtMs: refreshSec > 0 ? Date.now() + (refreshSec + 2) * 1000 : 0,
     };
