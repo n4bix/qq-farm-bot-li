@@ -228,6 +228,8 @@ async function getRestaurantTasksLive() {
             return {
                 id,
                 desc,
+                taskType: model.num(entry?.type),
+                groupId: model.num(entry?.group),
                 progress,
                 totalProgress: target,
                 isClaimed,
@@ -249,10 +251,12 @@ async function getRestaurantTasksLive() {
             seen.add(t.id);
             return true;
         });
-        // 官方 TaskInfo.tasks 同时包含每日(6xxxxx)与成长(5xxxxx)任务，按 ID 前缀归类。
-        const growthTasks = uniqueTasks.filter((t) => String(t.id).startsWith('5'));
-        const dailyTasks = uniqueTasks.filter((t) => String(t.id).startsWith('6'));
-        const otherTasks = uniqueTasks.filter((t) => !String(t.id).startsWith('5') && !String(t.id).startsWith('6'));
+        // 官方 TaskInfo.tasks 同时包含每日(6xxxxx)与成长(5xxxxx)任务；按 ID 前缀归类，前缀无法区分时回退到任务类型。
+        const isGrowth = (t) => String(t.id).startsWith('5') || (t.taskType === 7 && !String(t.id).startsWith('6'));
+        const isDaily = (t) => String(t.id).startsWith('6') || (t.taskType === 8 && !String(t.id).startsWith('5'));
+        const growthTasks = uniqueTasks.filter(isGrowth);
+        const dailyTasks = uniqueTasks.filter((t) => isDaily(t) && !isGrowth(t));
+        const otherTasks = uniqueTasks.filter((t) => !isGrowth(t) && !isDaily(t));
         const actives = (info?.actives || []).map((a) => ({
             type: model.num(a?.type),
             progress: model.num(a?.progress),
@@ -263,8 +267,11 @@ async function getRestaurantTasksLive() {
                 rewards: model.mapItemChanges(r?.rewards || []),
             })),
         }));
+        const now = new Date();
+        const nextRefresh = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0, 0);
         return {
             fetchedAt: Date.now(),
+            nextRefreshAt: nextRefresh.getTime(),
             dailyTasks,
             growthTasks,
             otherTasks,
